@@ -1,25 +1,19 @@
-﻿/**
+import { catalogApi } from '../api';
+
+/**
  * Image storage utility.
- * Reads image as optimized Base64 data URL, perfectly compatible with MongoDB storage
- * and Cloudinary without requiring Firebase.
+ * Uploads catalog item image to Cloudinary via backend API and returns secure CDN URL.
  */
-export async function uploadImage(file, path = "uploads", onProgress = null) {
+export async function uploadImage(file, path = "catalog", onProgress = null) {
   if (!file) return null;
 
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
+  try {
     if (onProgress) onProgress(30);
-
-    reader.onload = () => {
-      if (onProgress) onProgress(100);
-      resolve(reader.result);
-    };
-
-    reader.onerror = (error) => {
-      console.error("Image read error:", error);
-      reject(error);
-    };
-
-    reader.readAsDataURL(file);
-  });
+    const res = await catalogApi.uploadImage(file, path);
+    if (onProgress) onProgress(100);
+    return res.imageUrl;
+  } catch (err) {
+    console.error("Image upload failed:", err);
+    throw err;
+  }
 }

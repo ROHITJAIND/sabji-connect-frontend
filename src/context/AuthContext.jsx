@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { authApi, tokens, connectWebSocket } from '../api';
+import { requestSystemNotificationPermission, sendSystemNotification } from '../utils/systemNotification';
 
 const AuthContext = createContext();
 
@@ -87,25 +88,73 @@ export function AuthProvider({ children }) {
     fetchProfile();
   }, [fetchProfile]);
 
-  // Connect WebSocket for live notifications on active family
+  // Request system notification permission on app mount / login
+  useEffect(() => {
+    if (currentUser) {
+      requestSystemNotificationPermission();
+    }
+  }, [currentUser]);
+
+  // Connect WebSocket for live system notifications
   useEffect(() => {
     if (!currentUser) return;
 
     const ws = connectWebSocket(activeFamilyId, (msg) => {
+      const data = msg?.data || {};
+      const currentUserId = currentUser?.id || currentUser?.uid;
+
+      // Rule 1: When Hukum creates a list & sends order -> Sethji (Admin) gets system notification
+      if (msg.event === 'order_created') {
+        if (userRole === 'Admin') {
+          const sender = data.createdByName || 'A family member';
+          const itemsCount = data.itemCount ? ` (${data.itemCount} items)` : '';
+          sendSystemNotification('New Order Received! 🛒', {
+            body: `${sender} sent a new grocery list${itemsCount}.`,
+            tag: `order-created-${data.orderId}`,
+          });
+        }
+      }
+
+      // Rule 2 & Rule 3: Order updated events
       if (msg.event === 'order_updated') {
-        setNotificationToast({
-          title: '🛒 Order Updated',
-          body: `Order status changed to ${msg.data?.status || 'updated'}`,
-          id: Date.now(),
-        });
-        setTimeout(() => setNotificationToast(null), 5000);
+        // Rule 2: When Hukum updates cart order after sending to Sethji -> Sethji gets system notification
+        if (userRole === 'Admin' && data.updatedByRole === 'Hukum' && !data.isFinalized) {
+          const sender = data.createdByName || data.updatedByName || 'Hukum';
+          sendSystemNotification(`Cart Updated by ${sender} 📝`, {
+            body: `The grocery list has been updated (${data.itemCount || 0} items).`,
+            tag: `order-updated-${data.orderId}`,
+          });
+        }
+
+        // Rule 3: When Sethji completes order with price -> Hukum gets "Cart items ready"
+        if (userRole === 'Hukum' && (data.isFinalized || data.status === 'Archived')) {
+          const isMyOrder = !data.createdBy || String(data.createdBy) === String(currentUserId);
+          if (isMyOrder) {
+            const priceText = data.totalExpense > 0 ? ` Total: ₹${data.totalExpense}` : '';
+            sendSystemNotification('Cart Items Ready! 🎉', {
+              body: `Sethji has completed your grocery order.${priceText}`,
+              tag: `order-finalized-${data.orderId}`,
+            });
+          }
+        }
+      }
+
+      // Rule 4: When Hukum or Sethji adds custom item -> Admin gets system notification
+      if (msg.event === 'custom_item_requested') {
+        if (userRole === 'Admin') {
+          const addedBy = data.requestedBy || 'User';
+          sendSystemNotification('New Custom Item Added! 🥕', {
+            body: `"${data.name}" was added by ${addedBy}.`,
+            tag: `custom-item-${data.itemId}`,
+          });
+        }
       }
     });
 
     return () => {
       if (ws) ws.close();
     };
-  }, [currentUser, activeFamilyId]);
+  }, [currentUser, activeFamilyId, userRole]);
 
   const login = async (username, password) => {
     await authApi.login(username, password);

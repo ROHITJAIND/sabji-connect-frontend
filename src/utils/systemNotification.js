@@ -1,0 +1,80 @@
+/**
+ * systemNotification.js — Android & Desktop System Notification Manager
+ * 
+ * Uses ServiceWorkerRegistration.showNotification() for Android PWAs & Chrome Mobile
+ * with sound, badge, icon, and vibration pattern.
+ * Instantly falls back to Desktop window.Notification.
+ */
+
+export async function requestSystemNotificationPermission() {
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'granted') return 'granted';
+  try {
+    const res = await Notification.requestPermission();
+    return res;
+  } catch (e) {
+    console.warn('System notification permission request failed:', e);
+    return 'denied';
+  }
+}
+
+export async function sendSystemNotification(title, options = {}) {
+  if (!('Notification' in window)) {
+    console.warn('System notification not supported by this browser.');
+    return null;
+  }
+
+  // Ensure permission is granted
+  let perm = Notification.permission;
+  if (perm === 'default') {
+    try {
+      perm = await Notification.requestPermission();
+    } catch (e) {
+      console.warn('Notification permission error:', e);
+    }
+  }
+
+  if (perm !== 'granted') {
+    console.warn(
+      `⚠️ System notification not permitted (status: "${perm}"). Please click the lock icon in the browser address bar and set Notifications to "Allow".`
+    );
+    return null;
+  }
+
+  const notificationOptions = {
+    icon: '/icon-192x192.png',
+    badge: '/icon-192x192.png',
+    vibrate: [200, 100, 200, 100, 200],
+    renotify: true,
+    tag: options.tag || ('sabji-notif-' + Date.now()),
+    ...options,
+  };
+
+  // 1. Try active ServiceWorkerRegistration first (Standard for Android PWAs & Chrome Mobile)
+  if ('serviceWorker' in navigator) {
+    try {
+      // Race with 300ms timeout so dev mode or unregistered SW never hangs
+      const reg = await Promise.race([
+        navigator.serviceWorker.getRegistration(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 300))
+      ]);
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, notificationOptions);
+        console.log('✅ System notification dispatched via ServiceWorker:', title);
+        return reg;
+      }
+    } catch {
+      // Service worker not ready or timed out — immediately fall through to window.Notification
+    }
+  }
+
+  // 2. Desktop & fallback: use standard window.Notification constructor
+  try {
+    const notif = new Notification(title, notificationOptions);
+    console.log('✅ System notification dispatched via window.Notification:', title);
+    return notif;
+  } catch (err) {
+    console.warn('window.Notification constructor error:', err);
+    return null;
+  }
+}

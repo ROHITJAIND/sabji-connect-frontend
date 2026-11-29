@@ -20,10 +20,11 @@ export const tokens = {
 
 export async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
     'Cache-Control': 'no-cache, no-store, must-revalidate',
     'Pragma': 'no-cache',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers || {}),
   };
 
@@ -106,6 +107,15 @@ export const catalogApi = {
   add: (item) => request('/catalog/', { method: 'POST', body: JSON.stringify(item) }),
   update: (id, item) => request(`/catalog/${id}`, { method: 'PATCH', body: JSON.stringify(item) }),
   delete: (id) => request(`/catalog/${id}`, { method: 'DELETE' }),
+  uploadImage: (file, folder = 'catalog') => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const qs = folder ? `?folder=${encodeURIComponent(folder)}` : '';
+    return request(`/catalog/upload-image${qs}`, {
+      method: 'POST',
+      body: formData,
+    });
+  },
 };
 
 // ── Orders Endpoints ────────────────────────────────────────
@@ -158,44 +168,66 @@ export function connectWebSocket(familyId, onMessage) {
 
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const host = window.location.host;
-  const wsUrl = `${protocol}//${host}/api/ws?token=${token}&family_id=${familyId || ''}`;
 
-  let ws;
+  let ws = null;
   let isClosedManually = false;
   let reconnectTimer = null;
 
-  try {
-    ws = new WebSocket(wsUrl);
-  } catch (err) {
-    console.warn('WebSocket connection error:', err);
-    return null;
-  }
+  const connect = () => {
+    if (isClosedManually) return;
+    const currentToken = tokens.getAccess();
+    if (!currentToken) return;
 
-  ws.onmessage = (event) => {
     try {
-      const data = JSON.parse(event.data);
-      if (onMessage) onMessage(data);
-    } catch {}
+      const wsUrl = `${protocol}//${host}/api/ws?token=${currentToken}&family_id=${familyId || ''}`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (onMessage) onMessage(data);
+        } catch {}
+      };
+
+      ws.onerror = () => {
+        // Suppress uncaught error, onclose handles reconnect
+      };
+
+      ws.onclose = (event) => {
+        if (isClosedManually || event.code === 1000 || event.code === 4001 || event.code === 4003) {
+          return;
+        }
+        // Auto-reconnect after 3 seconds
+        reconnectTimer = setTimeout(() => {
+          connect();
+        }, 3000);
+      };
+    } catch {
+      reconnectTimer = setTimeout(() => {
+        connect();
+      }, 3000);
+    }
   };
 
-  ws.onclose = (event) => {
-    if (isClosedManually || event.code === 1000 || event.code === 4001 || event.code === 4003) {
-      return;
-    }
-    // Reconnect attempt after 5 seconds if not closed manually
-    reconnectTimer = setTimeout(() => {
-      if (!isClosedManually && tokens.getAccess()) {
-        connectWebSocket(familyId, onMessage);
-      }
-    }, 5000);
-  };
+  connect();
 
   return {
     close: () => {
       isClosedManually = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-        ws.close(1000, 'Unmounted');
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (ws) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try { ws.close(1000, 'Unmounted'); } catch {}
+        } else if (ws.readyState === WebSocket.CONNECTING) {
+          // If still in handshake, gracefully close once opened to prevent aborted connection console errors
+          ws.onopen = () => {
+            try { ws.close(1000, 'Unmounted'); } catch {}
+          };
+          ws.onerror = () => {};
+        }
       }
     },
   };

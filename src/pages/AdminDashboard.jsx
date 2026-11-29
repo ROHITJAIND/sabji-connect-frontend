@@ -65,7 +65,14 @@ function CatalogItem({ item, deleteItem, updateItem }) {
       if (imageFile) {
         imageURL = await uploadImage(imageFile, 'catalog');
       }
-      await updateItem(item.id, { name: name.trim(), category, imageURL, allowedUnits });
+      await updateItem(item.id, {
+        name: name.trim(),
+        category,
+        imageURL,
+        image_url: imageURL,
+        allowedUnits,
+        allowed_units: allowedUnits,
+      });
       setIsEditing(false);
     } catch (err) {
       console.error("Failed to upload image:", err);
@@ -102,8 +109,8 @@ function CatalogItem({ item, deleteItem, updateItem }) {
         <div className="flex flex-row items-center gap-4 flex-1 overflow-hidden">
           {/* Zone A (Leading Edge / Left) - Icon Squircle */}
           <div className={`flex-shrink-0 w-[64px] h-[64px] rounded-[20px] flex items-center justify-center text-3xl sm:text-4xl shadow-sm border-2 border-gray-900 ${squircleColor} overflow-hidden`}>
-            {item.imageURL ? (
-              <img src={item.imageURL} alt={item.name} className="w-full h-full object-cover" />
+            {(item.imageURL || item.imageUrl || item.image_url) ? (
+              <img src={item.imageURL || item.imageUrl || item.image_url} alt={item.name} className="w-full h-full object-cover" />
             ) : (
               <span className="text-gray-500 font-bold text-xl">{(item.name || '?')[0].toUpperCase()}</span>
             )}
@@ -190,12 +197,12 @@ function CatalogItem({ item, deleteItem, updateItem }) {
             <div>
               <label className="block mb-2 font-bold text-gray-900 text-sm">Image</label>
               <input type="file" accept="image/*" onChange={e => setImageFile(e.target.files[0])} className="w-full p-2 border-4 border-gray-900 rounded-2xl bg-white font-bold text-sm outline-none file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#b3f08c] file:text-black file:font-bold hover:file:bg-[#92d06b]" />
-              {(imageFile || item.imageURL) && (
+              {(imageFile || item.imageURL || item.imageUrl || item.image_url) && (
                 <div className="mt-2 w-16 h-16 rounded-xl border-2 border-gray-900 overflow-hidden bg-gray-100 flex items-center justify-center">
                   {imageFile ? (
                     <img src={URL.createObjectURL(imageFile)} alt="Preview" className="w-full h-full object-cover" />
-                  ) : item.imageURL ? (
-                    <img src={item.imageURL} alt="Current" className="w-full h-full object-cover" />
+                  ) : (item.imageURL || item.imageUrl || item.image_url) ? (
+                    <img src={item.imageURL || item.imageUrl || item.image_url} alt="Current" className="w-full h-full object-cover" />
                   ) : <ImageIcon />}
                 </div>
               )}
@@ -278,7 +285,14 @@ export default function AdminDashboard() {
         imageURL = await uploadImage(imageFile, 'catalog');
       }
 
-      await addItem({ name: trimmedName, category, imageURL, allowedUnits });
+      await addItem({
+        name: trimmedName,
+        category,
+        imageURL,
+        image_url: imageURL,
+        allowedUnits,
+        allowed_units: allowedUnits,
+      });
       setAllowedUnits(['pieces']);
       setName('');
       setImageFile(null);

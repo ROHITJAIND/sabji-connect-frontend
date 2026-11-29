@@ -110,11 +110,13 @@ export default function SethjiDashboard() {
 
     order.items.forEach(item => {
       const itemKey = item.catalogId || item.catalog_item_id || item.name;
+      const catMatch = catalog?.find(c => c.id === itemKey || c.name?.toLowerCase() === (item.name || '').toLowerCase());
+      const itemImg = item.imageURL || item.imageUrl || item.image_url || catMatch?.imageURL || catMatch?.imageUrl || catMatch?.image_url || null;
       if (!consolidatedItemsMap[itemKey]) {
         consolidatedItemsMap[itemKey] = {
           catalogId: itemKey,
           name: item.name,
-          imageURL: item.imageURL,
+          imageURL: itemImg,
           unit: item.unit || 'pcs',
           quantities: {},
           totalQty: 0,

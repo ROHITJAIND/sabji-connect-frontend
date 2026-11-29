@@ -8,7 +8,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons.svg'],
+      devOptions: {
+        enabled: true,
+      },
       workbox: {
+        importScripts: ['custom-sw.js'],
         navigateFallbackDenylist: [/^\/api/, /^\/ws/],
       },
       manifest: {
@@ -39,11 +43,21 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
-        ws: true
+        ws: true,
+        configure: (proxy) => {
+          proxy.on('error', (err, _req, _res) => {
+            // Gracefully ignore transient backend reconnect/reload drops
+          });
+        }
       },
       '/ws': {
         target: 'ws://127.0.0.1:8000',
-        ws: true
+        ws: true,
+        configure: (proxy) => {
+          proxy.on('error', (err, _req, _res) => {
+            // Gracefully ignore transient backend reconnect/reload drops
+          });
+        }
       }
     }
   }

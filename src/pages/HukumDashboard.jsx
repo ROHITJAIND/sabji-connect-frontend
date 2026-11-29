@@ -32,6 +32,7 @@ function FlyingItem({ item, startRect, cartRect, onDone }) {
   const dy = cartRect.y + cartRect.height / 2 - (startRect.y + startRect.height / 2);
   const emoji = getEmojiForName(item.name);
 
+  const itemImg = item.imageURL || item.imageUrl || item.image_url;
   return (
     <motion.div
       initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
@@ -41,10 +42,10 @@ function FlyingItem({ item, startRect, cartRect, onDone }) {
       className="fixed z-[100] text-5xl pointer-events-none flex items-center justify-center"
       style={{ top: startRect.y, left: startRect.x, width: startRect.width, height: startRect.height }}
     >
-      {item.imageURL ? (
-        <img src={item.imageURL} alt={item.name} className="w-16 h-16 rounded-full object-cover shadow-lg border-2 border-gray-900 bg-white" />
+      {itemImg ? (
+        <img src={itemImg} alt={item.name} className="w-16 h-16 rounded-full object-cover shadow-lg border-2 border-gray-900 bg-white" />
       ) : (
-        <ProductThumb src={item.imageURL} name={item.name} size={64} className="shadow-lg border-2 border-gray-900 bg-white" />
+        <ProductThumb src={itemImg} name={item.name} size={64} className="shadow-lg border-2 border-gray-900 bg-white" />
       )}
     </motion.div>
   );
@@ -54,6 +55,7 @@ function FlyingItem({ item, startRect, cartRect, onDone }) {
 function CatalogTile({ item, isInCart, onToggle }) {
   const colors = getCategoryColor(item.category);
   const emoji = getEmojiForName(item.name);
+  const itemImg = item.imageURL || item.imageUrl || item.image_url;
 
   return (
     <motion.button
@@ -61,15 +63,15 @@ function CatalogTile({ item, isInCart, onToggle }) {
       onClick={(e) => onToggle(item, e)}
       className={`relative flex flex-col items-center justify-center rounded-2xl cursor-pointer select-none overflow-hidden
         h-36 sm:h-44 w-full transition-all duration-200
-        ${item.imageURL ? 'border-2 border-transparent' : `${colors.bg} ${colors.border} border-2`}
+        ${itemImg ? 'border-2 border-transparent' : `${colors.bg} ${colors.border} border-2`}
         ${isInCart
           ? 'ring-4 ring-green-500 ring-offset-2 shadow-lg'
           : 'shadow-sm hover:shadow-md'
         }`}
     >
-      {item.imageURL && (
+      {itemImg && (
         <>
-          <img src={item.imageURL} alt={item.name} className="absolute inset-0 w-full h-full object-cover" />
+          <img src={itemImg} alt={item.name} className="absolute inset-0 w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
         </>
       )}
@@ -80,14 +82,14 @@ function CatalogTile({ item, isInCart, onToggle }) {
         </div>
       )}
 
-      {item.imageURL ? (
+      {itemImg ? (
         <div className="absolute bottom-3 left-0 right-0 px-3 z-10">
           <span className="font-black text-lg sm:text-xl text-white leading-tight text-center line-clamp-2 drop-shadow-lg">{item.name}</span>
         </div>
       ) : (
         <>
           <span className="mb-2 flex items-center justify-center z-10 pointer-events-none">
-            <ProductThumb src={item.imageURL} name={item.name} size={64} />
+            <ProductThumb src={itemImg} name={item.name} size={64} />
           </span>
           <span className="font-black text-base sm:text-lg text-gray-800 leading-tight text-center px-2 line-clamp-2 z-10 pointer-events-none">{item.name}</span>
         </>
@@ -99,6 +101,7 @@ function CatalogTile({ item, isInCart, onToggle }) {
 /* ─── Cart drawer item row ─── */
 function CartItemRow({ item, onQtyChange, onUnitChange, onRemove }) {
   const emoji = getEmojiForName(item.name);
+  const itemImg = item.imageURL || item.imageUrl || item.image_url;
   return (
     <motion.div
       layout
@@ -107,7 +110,7 @@ function CartItemRow({ item, onQtyChange, onUnitChange, onRemove }) {
       exit={{ opacity: 0, x: -100 }}
       className="flex items-center gap-3 bg-white p-3 rounded-xl border border-gray-200 shadow-sm"
     >
-      <ProductThumb src={item.imageURL} name={item.name} size={48} />
+      <ProductThumb src={itemImg} name={item.name} size={48} />
       <div className="flex-1 min-w-0">
         <div className="font-black text-gray-900 text-base sm:text-lg truncate">{item.name}</div>
         {/* Unit selector */}
@@ -174,7 +177,7 @@ function formatDateSubtitle(date) {
 }
 
 /* ─── Order Summary Card (read-only) ─── */
-function OrderSummaryCard({ order, index, onEdit, onDelete }) {
+function OrderSummaryCard({ order, index, onEdit, onDelete, catalog = [] }) {
   const isArchived = order.status === 'Archived';
   const isPublished = order.status === 'Published';
   return (
@@ -227,9 +230,11 @@ function OrderSummaryCard({ order, index, onEdit, onDelete }) {
       {/* Items */}
       <div className="p-4 space-y-2">
         {order.items?.map((item, idx) => {
+          const catalogMatch = catalog?.find(c => c.id === (item.catalogId || item.catalog_item_id) || c.name?.toLowerCase() === (item.name || '').toLowerCase());
+          const itemImg = item.imageURL || item.imageUrl || item.image_url || catalogMatch?.imageURL || catalogMatch?.imageUrl || catalogMatch?.image_url || null;
           return (
             <div key={item.catalogId || idx} className="flex items-center gap-3 py-1.5">
-              <ProductThumb src={item.imageURL} name={item.name} size={28} />
+              <ProductThumb src={itemImg} name={item.name} size={28} />
               <div className="flex-1 min-w-0">
                 <span className="font-semibold text-gray-800 text-sm">{item.name}</span>
               </div>
@@ -259,8 +264,6 @@ export default function HukumDashboard() {
   const [editingOrderId, setEditingOrderId] = useState(null);
   const userOpenedCatalogRef = useRef(false);
   const knownCompletedOrdersRef = useRef(new Set());
-  const knownSethjiItemsRef = useRef(new Set());
-  const knownNotFoundItemsRef = useRef(new Set());
   const [toastMsg, setToastMsg] = useState(null);
   
   const { currentUser, userFamilyId, userDisplayName, userRole } = useAuth();
@@ -305,64 +308,7 @@ export default function HukumDashboard() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   
-  useEffect(() => {
-    if (!orders || orders.length === 0) return;
-    
-    // Check all orders of current user for notifications
-    orders.filter(o => o.createdBy === currentUser?.uid).forEach(myOrder => {
-      // 1. Check for newly Archived (Completed) orders
-      if (myOrder.status === 'Archived' && myOrder.batchId) {
-        if (!knownCompletedOrdersRef.current.has(myOrder.id)) {
-          knownCompletedOrdersRef.current.add(myOrder.id);
-          if (Date.now() - Number(myOrder.batchId) < 30000) {
-            if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification('List Completed! 🎉', {
-                body: `Sethji has finalized and completed your list.`,
-                icon: '/icon-192x192.png'
-              });
-            }
-          }
-        }
-      }
 
-      // 2. Check items for Sethji additions or Not Found marks
-      if (myOrder.items) {
-        myOrder.items.forEach(item => {
-          // Sethji Added Notification
-          if (item.isSethjiAdded) {
-            const itemKey = `${myOrder.id}_${item.catalogId}_${item.addedAt}`;
-            if (!knownSethjiItemsRef.current.has(itemKey)) {
-              knownSethjiItemsRef.current.add(itemKey);
-              if (item.addedAt && (Date.now() - item.addedAt < 30000)) {
-                if ('Notification' in window && Notification.permission === 'granted') {
-                  new Notification('Sethji updated your list!', {
-                    body: `Sethji added "${item.name}" to your order.`,
-                    icon: item.imageURL || '/icon-192x192.png'
-                  });
-                }
-              }
-            }
-          }
-
-          // Not Found Notification
-          if (item.status === 'not_found' && item.statusUpdatedAt) {
-            const notFoundKey = `${myOrder.id}_${item.catalogId}_${item.statusUpdatedAt}`;
-            if (!knownNotFoundItemsRef.current.has(notFoundKey)) {
-              knownNotFoundItemsRef.current.add(notFoundKey);
-              if (Date.now() - item.statusUpdatedAt < 30000) {
-                if ('Notification' in window && Notification.permission === 'granted') {
-                  new Notification('Item Unavailable \u274C', {
-                    body: `Sethji marked "${item.name}" as not available.`,
-                    icon: item.imageURL || '/icon-192x192.png'
-                  });
-                }
-              }
-            }
-          }
-        });
-      }
-    });
-  }, [orders, currentUser]);
 
   const todayKey = getDateKey(new Date());
   const selectedKey = getDateKey(selectedDate);
@@ -468,14 +414,6 @@ export default function HukumDashboard() {
         return prev.filter(i => i.catalogId !== catalogItem.id);
       }
 
-      const cartRect = cartBtnRef.current?.getBoundingClientRect();
-      if (cartRect && tileRect) {
-        const id = Date.now();
-        setFlyingEmojis(f => [...f, { id, item: catalogItem, startRect: tileRect, cartRect }]);
-      }
-      setIsCartShaking(true);
-      setTimeout(() => setIsCartShaking(false), 500);
-
       const defaultUnit = (catalogItem.allowedUnits && catalogItem.allowedUnits.length > 0)
         ? 'Not Defined'
         : 'pieces';
@@ -493,7 +431,19 @@ export default function HukumDashboard() {
         }
       ];
     });
-  }, []);
+
+    // Trigger visual animation outside of state updater to keep updater pure
+    const existsInCart = cartItems.some(i => i.catalogId === catalogItem.id);
+    if (!existsInCart) {
+      const cartRect = cartBtnRef.current?.getBoundingClientRect();
+      if (cartRect && tileRect) {
+        const id = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        setFlyingEmojis(f => [...f, { id, item: catalogItem, startRect: tileRect, cartRect }]);
+      }
+      setIsCartShaking(true);
+      setTimeout(() => setIsCartShaking(false), 500);
+    }
+  }, [cartItems]);
 
   // Purely local quantity adjustment — NO database writes!
   const updateItemQty = (catalogId, delta) => {
@@ -765,6 +715,7 @@ export default function HukumDashboard() {
             <OrderSummaryCard
               order={order}
               index={idx}
+              catalog={catalog}
               onEdit={canEdit && (!order.createdBy || String(order.createdBy) === String(currentUserId)) && (order.status === 'Published' || order.status === 'Fulfilling') ? () => {
                 setEditingOrderId(order.id);
                 setCartItems(order.items ? JSON.parse(JSON.stringify(order.items)) : []);
@@ -779,7 +730,7 @@ export default function HukumDashboard() {
         {/* Draft order summary */}
         {draftOrder && draftOrder.items?.length > 0 && (
           <div className="mb-4">
-            <OrderSummaryCard order={draftOrder} index={sentOrders.length} onDelete={canDeleteOrder(draftOrder) ? () => confirmDeleteOrder(draftOrder) : null} />
+            <OrderSummaryCard order={draftOrder} index={sentOrders.length} catalog={catalog} onDelete={canDeleteOrder(draftOrder) ? () => confirmDeleteOrder(draftOrder) : null} />
           </div>
         )}
 
@@ -795,7 +746,7 @@ export default function HukumDashboard() {
             )}
             {archivedOrders.map((order, idx) => (
               <div key={order.id} className="mb-4">
-                <OrderSummaryCard order={order} index={idx} onDelete={canDeleteOrder(order) ? () => confirmDeleteOrder(order) : null} />
+                <OrderSummaryCard order={order} index={idx} catalog={catalog} onDelete={canDeleteOrder(order) ? () => confirmDeleteOrder(order) : null} />
               </div>
             ))}
           </>
