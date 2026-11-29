@@ -4,7 +4,60 @@
  * Uses ServiceWorkerRegistration.showNotification() for Android PWAs & Chrome Mobile
  * with sound, badge, icon, and vibration pattern.
  * Instantly falls back to Desktop window.Notification.
+ * Also registers Web Push subscriptions so notifications wake up device when app is closed.
  */
+
+import { request } from '../api';
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function registerWebPush() {
+  if (typeof window === 'undefined') return null;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return null;
+  }
+
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return null;
+
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg || !reg.pushManager) return null;
+
+    const res = await request('/notifications/vapid-public-key');
+    if (!res || !res.publicKey) return null;
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const convertedKey = urlBase64ToUint8Array(res.publicKey);
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: convertedKey,
+      });
+    }
+
+    if (sub) {
+      await request('/notifications/subscribe', {
+        method: 'POST',
+        body: JSON.stringify(sub.toJSON()),
+      });
+      console.log('✅ Background Web Push registered successfully!');
+      return sub;
+    }
+  } catch (err) {
+    console.warn('Web Push registration error:', err);
+  }
+  return null;
+}
 
 export async function requestSystemNotificationPermission() {
   if (!('Notification' in window)) return 'unsupported';

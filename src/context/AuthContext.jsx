@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { authApi, tokens, connectWebSocket } from '../api';
-import { requestSystemNotificationPermission, sendSystemNotification } from '../utils/systemNotification';
+import { requestSystemNotificationPermission, sendSystemNotification, registerWebPush } from '../utils/systemNotification';
 
 const AuthContext = createContext();
 
@@ -88,10 +88,12 @@ export function AuthProvider({ children }) {
     fetchProfile();
   }, [fetchProfile]);
 
-  // Request system notification permission on app mount / login
+  // Request system notification permission and register background Web Push
   useEffect(() => {
     if (currentUser) {
-      requestSystemNotificationPermission();
+      requestSystemNotificationPermission().then(() => {
+        registerWebPush();
+      });
     }
   }, [currentUser]);
 
@@ -103,9 +105,9 @@ export function AuthProvider({ children }) {
       const data = msg?.data || {};
       const currentUserId = currentUser?.id || currentUser?.uid;
 
-      // Rule 1: When Hukum creates a list & sends order -> Sethji (Admin) gets system notification
+      // Rule 1: When Hukum creates a list & sends order -> Sethji and Admin get system notification
       if (msg.event === 'order_created') {
-        if (userRole === 'Admin') {
+        if (userRole === 'Admin' || userRole === 'Sethji') {
           const sender = data.createdByName || 'A family member';
           const itemsCount = data.itemCount ? ` (${data.itemCount} items)` : '';
           sendSystemNotification('New Order Received! 🛒', {
@@ -117,8 +119,8 @@ export function AuthProvider({ children }) {
 
       // Rule 2 & Rule 3: Order updated events
       if (msg.event === 'order_updated') {
-        // Rule 2: When Hukum updates cart order after sending to Sethji -> Sethji gets system notification
-        if (userRole === 'Admin' && data.updatedByRole === 'Hukum' && !data.isFinalized) {
+        // Rule 2: When Hukum updates cart order after sending to Sethji -> Sethji and Admin get system notification
+        if ((userRole === 'Admin' || userRole === 'Sethji') && data.updatedByRole === 'Hukum' && !data.isFinalized) {
           const sender = data.createdByName || data.updatedByName || 'Hukum';
           sendSystemNotification(`Cart Updated by ${sender} 📝`, {
             body: `The grocery list has been updated (${data.itemCount || 0} items).`,
@@ -139,9 +141,9 @@ export function AuthProvider({ children }) {
         }
       }
 
-      // Rule 4: When Hukum or Sethji adds custom item -> Admin gets system notification
+      // Rule 4: When custom item requested -> Admin and Sethji get system notification
       if (msg.event === 'custom_item_requested') {
-        if (userRole === 'Admin') {
+        if (userRole === 'Admin' || userRole === 'Sethji') {
           const addedBy = data.requestedBy || 'User';
           sendSystemNotification('New Custom Item Added! 🥕', {
             body: `"${data.name}" was added by ${addedBy}.`,
