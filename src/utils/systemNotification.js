@@ -23,29 +23,80 @@ function urlBase64ToUint8Array(base64String) {
 export async function registerWebPush() {
   if (typeof window === 'undefined') return null;
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    console.log('⚠️  Push not supported (no serviceWorker or PushManager)');
     return null;
   }
 
   try {
+    // 1. Request permission first
     const perm = await Notification.requestPermission();
-    if (perm !== 'granted') return null;
+    if (perm !== 'granted') {
+      console.warn('⚠️  Notification permission not granted:', perm);
+      return null;
+    }
+    console.log('✅ Notification permission granted');
 
+    // 2. Wait for service worker to be ready
+    console.log('⏳ Waiting for service worker...');
     const reg = await navigator.serviceWorker.ready;
-    if (!reg || !reg.pushManager) return null;
+    if (!reg) {
+      console.warn('⚠️  Service worker not ready');
+      return null;
+    }
+    console.log('✅ Service worker ready at scope:', reg.scope);
 
-    const res = await request('/notifications/vapid-public-key');
-    if (!res || !res.publicKey) return null;
-
-    const convertedKey = urlBase64ToUint8Array(res.publicKey);
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: convertedKey,
-      });
+    if (!reg.pushManager) {
+      console.warn('⚠️  Push manager not available');
+      return null;
     }
 
+    // 3. Get VAPID public key from server
+    console.log('📋 Fetching VAPID public key...');
+    const res = await request('/notifications/vapid-public-key');
+    if (!res || !res.publicKey) {
+      console.warn('⚠️  Failed to fetch VAPID public key');
+      return null;
+    }
+    console.log('✅ VAPID public key received');
+
+    // 4. Convert VAPID key
+    const convertedKey = urlBase64ToUint8Array(res.publicKey);
+
+    // 5. Check if already subscribed
+    console.log('🔍 Checking for existing push subscription...');
+    let sub = await reg.pushManager.getSubscription();
+    
     if (sub) {
+      console.log('✅ Existing push subscription found');
+      console.log('   Endpoint:', sub.endpoint.substring(0, 60) + '...');
+      
+      // Update subscription on server (in case it changed)
+      try {
+        await request('/notifications/subscribe', {
+          method: 'POST',
+          body: JSON.stringify(sub.toJSON()),
+        });
+        console.log('✅ Subscription synced with server');
+      } catch (err) {
+        console.warn('⚠️  Failed to sync subscription:', err);
+      }
+      
+      return sub;
+    }
+
+    // 6. Create new subscription if none exists
+    console.log('🔗 Creating new push subscription...');
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: convertedKey,
+    });
+
+    if (sub) {
+      console.log('✅ Push subscription created successfully');
+      console.log('   Endpoint:', sub.endpoint.substring(0, 60) + '...');
+
+      // 7. Send subscription to server
+      console.log('📤 Sending subscription to server...');
       await request('/notifications/subscribe', {
         method: 'POST',
         body: JSON.stringify(sub.toJSON()),
@@ -54,29 +105,39 @@ export async function registerWebPush() {
       return sub;
     }
   } catch (err) {
-    console.warn('Web Push registration error:', err);
+    console.error('❌ Web Push registration error:', err);
+    
+    // Attempt recovery: unsubscribe and re-subscribe
     try {
+      console.log('🔄 Attempting recovery: unsubscribe and re-subscribe...');
       const reg = await navigator.serviceWorker.ready;
       const oldSub = await reg?.pushManager?.getSubscription();
+      
       if (oldSub) {
+        console.log('🗑️  Unsubscribing old subscription...');
         await oldSub.unsubscribe();
-        const res = await request('/notifications/vapid-public-key');
-        if (res && res.publicKey) {
-          const newSub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(res.publicKey),
+      }
+
+      const res = await request('/notifications/vapid-public-key');
+      if (res && res.publicKey) {
+        const newSub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(res.publicKey),
+        });
+        
+        if (newSub) {
+          console.log('✅ New subscription created after recovery');
+          await request('/notifications/subscribe', {
+            method: 'POST',
+            body: JSON.stringify(newSub.toJSON()),
           });
-          if (newSub) {
-            await request('/notifications/subscribe', {
-              method: 'POST',
-              body: JSON.stringify(newSub.toJSON()),
-            });
-            console.log('✅ Background Web Push renewed successfully!');
-            return newSub;
-          }
+          console.log('✅ Background Web Push renewed successfully!');
+          return newSub;
         }
       }
-    } catch {}
+    } catch (recoveryErr) {
+      console.error('❌ Recovery failed:', recoveryErr);
+    }
   }
   return null;
 }
@@ -86,6 +147,7 @@ export async function requestSystemNotificationPermission() {
   if (Notification.permission === 'granted') return 'granted';
   try {
     const res = await Notification.requestPermission();
+    console.log('🔔 Notification permission result:', res);
     return res;
   } catch (e) {
     console.warn('System notification permission request failed:', e);
@@ -121,6 +183,7 @@ export async function sendSystemNotification(title, options = {}) {
     badge: '/icon-192x192.png',
     vibrate: [200, 100, 200, 100, 200],
     renotify: true,
+    requireInteraction: false,
     tag: options.tag || ('sabji-notif-' + Date.now()),
     ...options,
   };
@@ -128,18 +191,14 @@ export async function sendSystemNotification(title, options = {}) {
   // 1. Try active ServiceWorkerRegistration first (Standard for Android PWAs & Chrome Mobile)
   if ('serviceWorker' in navigator) {
     try {
-      // Race with 300ms timeout so dev mode or unregistered SW never hangs
-      const reg = await Promise.race([
-        navigator.serviceWorker.getRegistration(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 300))
-      ]);
+      const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, notificationOptions);
         console.log('✅ System notification dispatched via ServiceWorker:', title);
         return reg;
       }
-    } catch {
-      // Service worker not ready or timed out — immediately fall through to window.Notification
+    } catch (err) {
+      console.warn('⚠️  ServiceWorker notification failed, falling back:', err);
     }
   }
 
@@ -153,3 +212,4 @@ export async function sendSystemNotification(title, options = {}) {
     return null;
   }
 }
+
