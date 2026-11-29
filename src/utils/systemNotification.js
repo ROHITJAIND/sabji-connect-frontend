@@ -36,9 +36,9 @@ export async function registerWebPush() {
     const res = await request('/notifications/vapid-public-key');
     if (!res || !res.publicKey) return null;
 
+    const convertedKey = urlBase64ToUint8Array(res.publicKey);
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
-      const convertedKey = urlBase64ToUint8Array(res.publicKey);
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: convertedKey,
@@ -55,6 +55,28 @@ export async function registerWebPush() {
     }
   } catch (err) {
     console.warn('Web Push registration error:', err);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const oldSub = await reg?.pushManager?.getSubscription();
+      if (oldSub) {
+        await oldSub.unsubscribe();
+        const res = await request('/notifications/vapid-public-key');
+        if (res && res.publicKey) {
+          const newSub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(res.publicKey),
+          });
+          if (newSub) {
+            await request('/notifications/subscribe', {
+              method: 'POST',
+              body: JSON.stringify(newSub.toJSON()),
+            });
+            console.log('✅ Background Web Push renewed successfully!');
+            return newSub;
+          }
+        }
+      }
+    } catch {}
   }
   return null;
 }
