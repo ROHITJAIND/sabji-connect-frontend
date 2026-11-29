@@ -3,7 +3,8 @@
  * Connects the React frontend to the FastAPI + MongoDB backend.
  */
 
-const API_BASE = '/api';
+const RAW_API_URL = import.meta.env.VITE_API_URL || '';
+const API_BASE = RAW_API_URL ? `${RAW_API_URL.replace(/\/+$/, '')}/api` : '/api';
 
 export const tokens = {
   getAccess: () => localStorage.getItem('sc_access_token'),
@@ -166,8 +167,19 @@ export function connectWebSocket(familyId, onMessage) {
   const token = tokens.getAccess();
   if (!token) return null;
 
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = window.location.host;
+  let wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  let wsHost = window.location.host;
+  let wsPath = '/api/ws';
+
+  if (RAW_API_URL) {
+    try {
+      const parsed = new URL(RAW_API_URL, window.location.href);
+      wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsHost = parsed.host;
+      const cleanPath = parsed.pathname.replace(/\/+$/, '');
+      wsPath = `${cleanPath}/api/ws`;
+    } catch {}
+  }
 
   let ws = null;
   let isClosedManually = false;
@@ -179,7 +191,7 @@ export function connectWebSocket(familyId, onMessage) {
     if (!currentToken) return;
 
     try {
-      const wsUrl = `${protocol}//${host}/api/ws?token=${currentToken}&family_id=${familyId || ''}`;
+      const wsUrl = `${wsProtocol}//${wsHost}${wsPath}?token=${currentToken}&family_id=${familyId || ''}`;
       ws = new WebSocket(wsUrl);
 
       ws.onmessage = (event) => {
