@@ -1,5 +1,14 @@
 // custom-sw.js: Background Web Push & Notification Click handler for Android & Desktop
 
+// 0. Immediate activation
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 // 1. Background Push Event (Wakes up even when app is closed / screen is off)
 self.addEventListener('push', (event) => {
   let data = {};
@@ -16,13 +25,20 @@ self.addEventListener('push', (event) => {
     body: data.body || 'You have a new grocery update.',
     icon: '/icon-192x192.png',
     badge: '/icon-192x192.png',
-    vibrate: [200, 100, 200, 100, 200],
+    vibrate: [300, 100, 300, 100, 300],
     tag: data.tag || `sc-push-${Date.now()}`,
     data: data,
     renotify: true,
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    self.registration.showNotification(title, options).catch(() => {
+      return self.registration.showNotification(title, {
+        body: options.body,
+        tag: options.tag,
+      });
+    })
+  );
 });
 
 // 2. Notification Click Handler

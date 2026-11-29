@@ -12,7 +12,7 @@ export default defineConfig({
         enabled: true,
       },
       workbox: {
-        importScripts: ['custom-sw.js'],
+        importScripts: ['/custom-sw.js'],
         navigateFallbackDenylist: [/^\/api/, /^\/ws/],
       },
       manifest: {
