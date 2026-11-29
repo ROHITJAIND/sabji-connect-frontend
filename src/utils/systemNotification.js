@@ -65,7 +65,19 @@ export async function registerWebPush() {
     // 5. Check if already subscribed
     console.log('🔍 Checking for existing push subscription...');
     let sub = await reg.pushManager.getSubscription();
-    
+
+    // A subscription created with an old VAPID key can never receive pushes sent with the new key
+    if (sub) {
+      const subKey = sub.options?.applicationServerKey;
+      const sameKey = subKey &&
+        new Uint8Array(subKey).length === convertedKey.length &&
+        new Uint8Array(subKey).every((b, i) => b === convertedKey[i]);
+      if (!sameKey) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
+
     if (sub) {
       console.log('✅ Existing push subscription found');
       console.log('   Endpoint:', sub.endpoint.substring(0, 60) + '...');
